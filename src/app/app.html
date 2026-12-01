@@ -1,0 +1,239 @@
+<main class="app-shell">
+  <header class="site-header">
+    <a class="brand" href="#" (click)="$event.preventDefault(); backToMenu()" aria-label="Meniu principal">
+      <span class="brand-mark" aria-hidden="true">A</span>
+      <span>Atlas · Anatomie</span>
+    </a>
+    <span class="header-note">Pregătire pentru examene</span>
+  </header>
+
+  @if (storageError) {
+    <p class="notice notice-warning" role="status">{{ storageError }}</p>
+  }
+
+  @if (view === 'menu') {
+    <section class="panel home-panel">
+      <div class="intro">
+        <p class="eyebrow">Material de studiu</p>
+        <h1>{{ chapter.title }}</h1>
+        <p class="intro-copy">
+          Alege un set de grile, urmărește-ți progresul și exersează din nou întrebările care ți-au dat bătăi de cap.
+        </p>
+      </div>
+
+      <div class="set-grid">
+        @for (set of chapter.sets; track set.id) {
+          <article class="set-card">
+            <div class="set-card-heading">
+              <span class="set-icon" aria-hidden="true">{{ $index + 1 }}</span>
+              <div>
+                <p class="eyebrow">Set de grile</p>
+                <h2>{{ set.title }}</h2>
+              </div>
+            </div>
+
+            <div class="card-progress-label">
+              <span>Întrebări rezolvate</span>
+              <strong>{{ resolvedCount(set) }} / {{ set.questionIds.length }}</strong>
+            </div>
+            <div class="mini-progress" role="progressbar"
+              [attr.aria-valuenow]="resolvedCount(set)"
+              [attr.aria-valuemax]="set.questionIds.length"
+              aria-label="Progresul setului">
+              <span [style.width.%]="resolvedCount(set) / set.questionIds.length * 100"></span>
+            </div>
+
+            <div class="stats-row">
+              <span><strong>{{ bestScore(set) }}</strong> punctaj maxim</span>
+              <span><strong class="wrong-text">{{ wrongCount(set) }}</strong> greșite</span>
+            </div>
+
+            <div class="card-actions">
+              @if (hasActiveSession(set)) {
+                <button class="button button-primary" type="button" (click)="continueSet(set)">
+                  Continuă de unde ai rămas
+                </button>
+                <button class="button button-secondary" type="button" (click)="startSet(set)">
+                  Reia setul de la început
+                </button>
+              } @else {
+                <button class="button button-primary" type="button" (click)="startSet(set)">
+                  {{ resolvedCount(set) ? 'Începe din nou' : 'Începe setul' }}
+                </button>
+              }
+              @if (wrongCount(set)) {
+                <button class="button button-quiet" type="button" (click)="startWrongQuestions(set)">
+                  Refă doar grilele greșite
+                </button>
+              }
+              <button class="button button-quiet" type="button" (click)="openCustomSelection(set)">
+                Selecție personalizată
+              </button>
+              @if (resolvedCount(set) || hasActiveSession(set)) {
+                <button class="reset-button" type="button" (click)="resetSet(set)">
+                  Resetează progresul setului
+                </button>
+              }
+            </div>
+          </article>
+        }
+      </div>
+      <p class="privacy-note">Progresul și răspunsurile tale sunt păstrate local în acest browser.</p>
+    </section>
+  }
+
+  @if (view === 'quiz' && currentSession && currentQuestion; as question) {
+    <section class="panel quiz-panel">
+      <div class="quiz-topline">
+        <button class="text-button" type="button" (click)="backToMenu()">← Meniu</button>
+        <span class="mode-tag">{{ currentSession.mode === 'full' ? 'Set complet' : currentSession.mode === 'wrong' ? 'Doar greșite' : 'Selecție personalizată' }}</span>
+      </div>
+
+      <div class="quiz-progress-copy">
+        <span>Întrebarea {{ currentSession.index + 1 }} / {{ currentSession.questionIds.length }}</span>
+        <span>Scor: <strong>{{ sessionScore }} / {{ sessionAnsweredCount }}</strong></span>
+      </div>
+      <div class="progress-track" role="progressbar"
+        [attr.aria-valuenow]="sessionAnsweredCount"
+        [attr.aria-valuemax]="currentSession.questionIds.length"
+        aria-label="Progresul testului">
+        <span [style.width.%]="sessionProgressPercent"></span>
+      </div>
+
+      <div class="question-heading">
+        <p class="eyebrow">Alege toate variantele corecte</p>
+        <h1>{{ question.prompt }}</h1>
+      </div>
+
+      <div class="options-list">
+        @for (option of question.options; track $index) {
+          <label class="option"
+            [class.option-correct]="currentResponse && question.correct.includes($index)"
+            [class.option-incorrect]="currentResponse && selectedOptions.has($index) && !question.correct.includes($index)">
+            <input
+              type="checkbox"
+              [checked]="selectedOptions.has($index)"
+              [disabled]="!!currentResponse"
+              (change)="onOptionChange($index, $event)">
+            <span class="option-copy">{{ option }}</span>
+            @if (currentResponse && question.correct.includes($index)) {
+              <span class="option-mark" aria-label="Răspuns corect">✓</span>
+            } @else if (currentResponse && selectedOptions.has($index)) {
+              <span class="option-mark" aria-label="Selecție greșită">×</span>
+            }
+          </label>
+        }
+      </div>
+
+      @if (currentResponse) {
+        <p class="answer-feedback" [class.answer-feedback-correct]="currentResponse.correct">
+          {{ currentResponse.correct ? 'Răspuns perfect — ai obținut 1 punct.' : 'Răspuns incomplet sau cu selecții greșite — 0 puncte.' }}
+        </p>
+      }
+      @if (answerError) {
+        <p class="notice notice-error" role="alert">{{ answerError }}</p>
+      }
+
+      <div class="quiz-actions">
+        @if (!currentResponse) {
+          <button class="button button-primary" type="button" (click)="checkAnswer()">Verifică răspunsul</button>
+        } @else {
+          <button class="button button-primary" type="button" (click)="nextQuestion()">
+            {{ currentSession.index + 1 < currentSession.questionIds.length ? 'Următoarea întrebare' : 'Vezi rezultatul final' }}
+          </button>
+        }
+        <button class="button button-secondary" type="button" (click)="showPartialResults()">
+          Vezi rezultatul până aici
+        </button>
+      </div>
+    </section>
+  }
+
+  @if (view === 'results' && currentSession) {
+    <section class="panel result-panel">
+      <p class="eyebrow">{{ currentSession.mode === 'full' ? 'Set ' + (activeSet?.title ?? '') : currentSession.mode === 'wrong' ? 'Reluare grile greșite' : 'Sesiune personalizată' }}</p>
+      <h1>{{ resultTitle }}</h1>
+      <div class="result-score">{{ sessionScore }} <span>/ {{ currentSession.questionIds.length }}</span></div>
+      <p class="result-summary">
+        Ai rezolvat {{ sessionAnsweredCount }} din {{ currentSession.questionIds.length }} întrebări în această sesiune.
+      </p>
+      <div class="result-stats">
+        <div><strong>{{ sessionScore }}</strong><span>corecte</span></div>
+        <div><strong>{{ sessionAnsweredCount - sessionScore }}</strong><span>greșite</span></div>
+        <div><strong>{{ currentSession.questionIds.length - sessionAnsweredCount }}</strong><span>rămase</span></div>
+      </div>
+      <p class="scoring-note">
+        Punctaj strict: primești 1 punct doar dacă selectezi toate variantele corecte și nicio variantă greșită.
+      </p>
+      @if (answerError) {
+        <p class="notice notice-error" role="alert">{{ answerError }}</p>
+      }
+      <div class="result-actions">
+        @if (!isSessionComplete) {
+          <button class="button button-primary" type="button" (click)="continueSession()">Continuă de unde ai rămas</button>
+        }
+        @if (activeSet && wrongCount(activeSet)) {
+          <button class="button button-secondary" type="button" (click)="startWrongQuestions(activeSet)">Refă doar grilele greșite</button>
+        }
+        @if (activeSet) {
+          <button class="button button-quiet" type="button" (click)="openCustomSelection(activeSet)">Selecție personalizată</button>
+        }
+        <button class="button button-quiet" type="button" (click)="backToMenu()">Înapoi la meniu</button>
+      </div>
+    </section>
+  }
+
+  @if (view === 'custom') {
+    <section class="panel custom-panel">
+      <div class="quiz-topline">
+        <button class="text-button" type="button" (click)="backToMenu()">← Meniu</button>
+        <span class="mode-tag">Custom Retry</span>
+      </div>
+      <p class="eyebrow">Sesiune dedicată</p>
+      <h1>Selecție personalizată</h1>
+      <p class="intro-copy">Alege exact întrebările pe care vrei să le exersezi.</p>
+
+      <div class="filter-row" role="group" aria-label="Filtrează întrebările">
+        <button class="filter-button" [class.filter-active]="customFilter === 'all'" type="button" (click)="setCustomFilter('all')">Toate</button>
+        <button class="filter-button" [class.filter-active]="customFilter === 'wrong'" type="button" (click)="setCustomFilter('wrong')">Doar greșite</button>
+        <button class="filter-button" [class.filter-active]="customFilter === 'unanswered'" type="button" (click)="setCustomFilter('unanswered')">Nerezolvate</button>
+      </div>
+
+      <div class="selection-toolbar">
+        <span>{{ selectedCustomIds.size }} selectate</span>
+        <div>
+          <button class="text-button" type="button" (click)="selectVisibleQuestions(true)">Selectează vizibile</button>
+          <button class="text-button" type="button" (click)="selectVisibleQuestions(false)">Deselectează vizibile</button>
+        </div>
+      </div>
+
+      <div class="question-picker">
+        @for (question of visibleCustomQuestions; track question.id) {
+          <label class="picker-row">
+            <input
+              type="checkbox"
+              [checked]="selectedCustomIds.has(question.id)"
+              (change)="toggleCustomQuestion(question.id, $event)">
+            <span class="picker-id">Grila {{ question.id }}</span>
+            <span class="picker-question">{{ question.prompt }}</span>
+            @if (questionAnsweredInSet(question.id)) {
+              <span class="picker-status" [class.picker-status-wrong]="isQuestionWrong(question.id)">
+                {{ isQuestionWrong(question.id) ? 'Greșit' : 'Corect' }}
+              </span>
+            }
+          </label>
+        } @empty {
+          <p class="empty-state">Nu există întrebări în această categorie.</p>
+        }
+      </div>
+
+      @if (answerError) {
+        <p class="notice notice-error" role="alert">{{ answerError }}</p>
+      }
+      <div class="quiz-actions">
+        <button class="button button-primary" type="button" (click)="startCustomSession()">Începe sesiunea · {{ selectedCustomIds.size }}</button>
+        <button class="button button-secondary" type="button" (click)="backToMenu()">Anulează</button>
+      </div>
+    </section>
+  }
+</main>
